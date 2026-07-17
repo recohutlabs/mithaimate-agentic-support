@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "MithaiMate — Agentic Support Bot",
+    "subtitle": "Customer → LangGraph → Analysis → Safety Gate → Action → Reply",
+    "output": "mithaimate-architecture.html"
+  },
+  "components": [
+    { "id": "customer",  "type": "external",   "label": "Customer",       "sublabel": "Browser",               "pos": [40,  300], "size": [120, 60] },
+    { "id": "chainlit",  "type": "frontend",   "label": "Chainlit UI",    "sublabel": "WebSocket · sessions",  "pos": [220, 300], "size": [140, 60] },
+    { "id": "langgraph", "type": "messagebus", "label": "LangGraph",      "sublabel": "Orchestrator · graph.py","pos": [420, 300], "size": [140, 60] },
+    { "id": "analysis",  "type": "backend",    "label": "Analysis Agent", "sublabel": "AI reasoning + tools",  "pos": [620, 300], "size": [150, 60] },
+    { "id": "safety",    "type": "security",   "label": "Safety Gate",    "sublabel": "Policy · confidence",   "pos": [830, 300], "size": [150, 60] },
+
+    { "id": "hitl",      "type": "security",   "label": "HITL Service",   "sublabel": "Human review queue",    "pos": [1040, 140], "size": [150, 60] },
+    { "id": "admin",     "type": "external",   "label": "Admin Reviewer", "sublabel": "Approves or rejects",   "pos": [1250, 140], "size": [150, 60] },
+
+    { "id": "execute",   "type": "backend",    "label": "Execute Action", "sublabel": "Write tools · DB",      "pos": [1040, 300], "size": [150, 60] },
+    { "id": "response",  "type": "backend",    "label": "Response Agent", "sublabel": "Customer-facing reply", "pos": [1250, 300], "size": [150, 60] }
+  ],
+  "connections": [
+    { "from": "customer",  "to": "chainlit",  "label": "chat",      "variant": "emphasis", "labelDy": -20 },
+    { "from": "chainlit",  "to": "langgraph", "label": "invoke",    "variant": "emphasis", "labelDy": -20 },
+    { "from": "langgraph", "to": "analysis",  "label": "analyze",   "variant": "emphasis", "labelDy": -20 },
+    { "from": "analysis",  "to": "safety",    "label": "proposal",                         "labelDy": -20 },
+
+    { "from": "safety",    "to": "execute",   "label": "safe write",                       "labelDy": -20 },
+    { "from": "safety",    "to": "hitl",      "label": "escalate",  "variant": "security", "fromSide": "top", "toSide": "left", "labelDy": -10 },
+    
+    { "from": "hitl",      "to": "admin",     "label": "review",    "variant": "security", "labelDy": -20 },
+    { "from": "admin",     "to": "hitl",      "label": "decision",  "variant": "security", "fromSide": "top", "toSide": "top", "via": [[1325, 80], [1115, 80]], "labelAt": [1220, 72] },
+
+    { "from": "hitl",      "to": "execute",   "label": "approved",  "variant": "emphasis", "fromSide": "bottom", "toSide": "top", "labelAt": [1115, 214] },
+    { "from": "hitl",      "to": "response",  "label": "rejected",  "variant": "dashed",   "fromSide": "bottom", "toSide": "top", "via": [[1115, 230], [1325, 230]], "labelAt": [1220, 222] },
+
+    { "from": "execute",   "to": "response",  "label": "result",                           "labelDy": -20 },
+    { "from": "safety",    "to": "response",  "label": "direct reply","variant": "dashed", "fromSide": "bottom", "toSide": "bottom", "via": [[905, 420], [1325, 420]], "labelAt": [1115, 428] }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "① Analysis Phase",
+      "items": [
+        "Customer sends a message via Chainlit",
+        "LangGraph invokes the Analysis Agent",
+        "Analysis Agent reads DB, proposes an action",
+        "Safety Gate scores confidence against policy"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "② Execution & Reply Phase",
+      "items": [
+        "Safe proposals execute immediately",
+        "Risky/critical actions route to HITL queue",
+        "Admin approves → action executes; Reject → execution skipped",
+        "Response Agent generates final reply summarizing the outcome"
+      ]
+    }
+  ]
+}

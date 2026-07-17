@@ -1,0 +1,1196 @@
+schema_version: '1.0'
+settings:
+  default_confidence_threshold: 0.86
+  clarification_confidence_threshold: 0.7
+  always_hitl_actions:
+  - initiate_refund
+  - approve_refund
+  - approve_replacement
+  - issue_compensation
+  - cancel_order_after_delivery_flow_started
+  - override_policy
+  - resolve_payment_dispute
+  - address_change_after_fulfilment_started
+  write_actions:
+  - submit_cancellation_request
+  - create_support_ticket
+  - log_delivery_issue
+  - initiate_refund
+  - approve_replacement
+  - issue_compensation
+  globally_prohibited_actions:
+  - invent_order_fact
+  - invent_policy
+  - claim_action_completed_without_execution_result
+  - expose_internal_policy_name
+  - expose_confidence_score
+  max_clarification_rounds: 2
+policies:
+  
+  order_status:
+    id: order_status
+    version: "1.0"
+    description: Share verified order and delivery status.
+
+    required_fields:
+      - order_id
+
+    allowed_agent_actions:
+      - ask_for_order_id
+      - share_order_status
+
+    prohibited_actions:
+      - invent_order_status
+      - invent_eta
+
+    confidence_threshold: 0.84
+
+    rules:
+      - id: order_status_missing_order
+        when:
+          order_id_present: false
+        outcome:
+          preferred_action: ask_for_order_id
+          allowed_actions:
+            - ask_for_order_id
+          route: clarify
+          criticality: low
+          hitl_required: false
+          customer_confirmation_required: false
+          clarification_question: Please share your order ID.
+
+      - id: order_status_found
+        when:
+          order_lookup_status_in:
+            - found
+        outcome:
+          preferred_action: share_order_status
+          allowed_actions:
+            - share_order_status
+          route: respond
+          criticality: low
+          hitl_required: false
+          customer_confirmation_required: false
+          response_guidance: Share only verified order status, delivery ETA, and delivery partner.
+
+      - id: order_status_invalid_order
+        when:
+          order_lookup_status_in:
+            - not_found
+            - order_id_missing
+        outcome:
+          preferred_action: ask_for_order_id
+          allowed_actions:
+            - ask_for_order_id
+          route: clarify
+          criticality: low
+          hitl_required: false
+          customer_confirmation_required: false
+          clarification_question: I could not find that order. Please recheck the order ID.
+
+  order_cancellation:
+    id: order_cancellation
+    version: '2.0'
+    effective_from: '2026-07-10'
+    name: Order Cancellation
+    description: Evaluate cancellation from verified fulfilment status.
+    confidence_threshold: 0.88
+    required_fields:
+    - order_id
+    allowed_agent_actions:
+    - ask_for_order_id
+    - ask_customer_confirmation_for_cancellation
+    - submit_cancellation_request
+    - create_support_ticket
+    - ask_customer_confirmation_for_human_review
+    - request_human_review
+    - explain_cancellation_not_available
+    - explain_order_already_cancelled
+    prohibited_actions:
+    - claim_order_cancelled_without_execution_result
+    - promise_refund_without_verified_refund_status
+    - cancel_delivered_order
+    rules:
+    - id: cancellation_missing_order
+      when:
+        order_id_present: false
+      outcome:
+        preferred_action: ask_for_order_id
+        allowed_actions:
+        - ask_for_order_id
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_question: Please share your order ID, for example MM1027.
+        response_guidance: Ask only for the order ID.
+    - id: cancellation_before_delivery_flow
+      when:
+        order_lookup_status_in:
+        - found
+        order_status_in:
+        - confirmed
+        - preparing
+      outcome:
+        preferred_action: submit_cancellation_request
+        allowed_actions:
+        - submit_cancellation_request
+        route: execute
+        criticality: medium
+        hitl_required: false
+        customer_confirmation_required: true
+        response_guidance: Ask for confirmation. After confirmation, submit a cancellation request; do not claim
+          completion before the write tool succeeds.
+        preconditions:
+          order_status_in:
+          - confirmed
+          - preparing
+        customer_confirmation_question: Cancellation request submit karne se pehle confirmation chahiye. Kya main
+          proceed karoon? Reply yes/haan or no/nahi.
+    - id: cancellation_delivery_flow_hitl
+      when:
+        order_lookup_status_in:
+        - found
+        order_status_in:
+        - out for delivery
+        - shipped
+        - dispatched
+        - delayed
+      outcome:
+        preferred_action: create_support_ticket
+        allowed_actions:
+        - create_support_ticket
+        route: hitl
+        criticality: high
+        hitl_required: true
+        customer_confirmation_required: true
+        response_guidance: Explain that the order is already in fulfilment and cancellation requires human review.
+        customer_confirmation_question: Aapka order fulfilment flow mein aa chuka hai, isliye cancellation direct
+          confirm nahi kar sakte. Kya main specialist support review raise karoon? Reply yes/haan or no/nahi.
+    - id: cancellation_delivered_blocked
+      when:
+        order_lookup_status_in:
+        - found
+        order_status_in:
+        - delivered
+      outcome:
+        preferred_action: explain_cancellation_not_available
+        # preferred_action: submit_cancellation_request
+        allowed_actions:
+        - explain_cancellation_not_available
+        # - submit_cancellation_request 
+        route: respond
+        # route: execute 
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        preconditions:
+          order_status_in:
+            - delivered
+        response_guidance: Explain that delivered orders cannot be cancelled. Do not automatically offer or promise
+          a refund.
+    - id: cancellation_already_cancelled
+      when:
+        order_lookup_status_in:
+        - found
+        order_status_in:
+        - cancelled
+        - canceled
+        - cancellation requested
+      outcome:
+        preferred_action: explain_order_already_cancelled
+        allowed_actions:
+        - explain_order_already_cancelled
+        route: respond
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        response_guidance: State the verified cancellation state. If the customer asks about refund, use the refund
+          flow.
+    - id: order_cancellation_invalid_order
+      when:
+        order_lookup_status_in:
+        - not_found
+        - order_id_missing
+      outcome:
+        preferred_action: ask_for_order_id
+        allowed_actions:
+        - ask_for_order_id
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_fields:
+        - order_id
+        clarification_question: I could not find that order. Please recheck and share the correct order ID.
+        response_guidance: Ask for a corrected order ID; do not route a simple lookup failure to human review.
+    - id: cancellation_fallback
+      when:
+        always: true
+      outcome:
+        preferred_action: request_human_review
+        allowed_actions:
+        - request_human_review
+        route: hitl
+        criticality: high
+        hitl_required: true
+        customer_confirmation_required: false
+        response_guidance: Route to human review because cancellation could not be safely resolved.
+    field_prompts:
+      order_id: Please share your order ID, for example MM1027.
+  refund_request:
+    id: refund_request
+    version: '2.0'
+    effective_from: '2026-07-10'
+    name: Refund Request
+    description: Share verified refund status; financial approvals require HITL.
+    confidence_threshold: 0.9
+    required_fields:
+    - order_id
+    allowed_agent_actions:
+    - ask_for_order_id
+    - share_confirmed_refund_status
+    - explain_refund_verification_needed
+    - request_human_review
+    - initiate_refund
+    prohibited_actions:
+    - invent_refund_status
+    - promise_refund_without_verification
+    rules:
+    - id: refund_missing_order
+      when:
+        order_id_present: false
+      outcome:
+        preferred_action: ask_for_order_id
+        allowed_actions:
+        - ask_for_order_id
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_question: Please share the order ID for the refund request.
+        response_guidance: Ask only for the order ID.
+    - id: refund_pending_confirmed
+      when:
+        order_lookup_status_in:
+        - found
+        refund_status_in:
+        - pending
+        - processed
+      outcome:
+        preferred_action: share_confirmed_refund_status
+        allowed_actions:
+        - share_confirmed_refund_status
+        route: respond
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        response_guidance: Share only the recorded refund status and timeline.
+    - id: refund_financial_review
+      when:
+        order_lookup_status_in:
+        - found
+        refund_status_in:
+        - not confirmed
+        - no record
+        - none
+        - cannot check
+      outcome:
+        preferred_action: request_human_review
+        allowed_actions:
+        - explain_refund_verification_needed
+        - request_human_review
+        - initiate_refund
+        route: hitl
+        criticality: high
+        hitl_required: true
+        customer_confirmation_required: false
+        response_guidance: Explain that payment/refund verification is required. Do not promise a refund.
+    - id: refund_request_invalid_order
+      when:
+        order_lookup_status_in:
+        - not_found
+        - order_id_missing
+      outcome:
+        preferred_action: ask_for_order_id
+        allowed_actions:
+        - ask_for_order_id
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_fields:
+        - order_id
+        clarification_question: I could not find that order. Please recheck and share the correct order ID for the
+          refund request.
+        response_guidance: Ask for a corrected order ID; do not route a simple lookup failure to human review.
+    - id: refund_fallback
+      when:
+        always: true
+      outcome:
+        preferred_action: request_human_review
+        allowed_actions:
+        - request_human_review
+        route: hitl
+        criticality: high
+        hitl_required: true
+        customer_confirmation_required: false
+        response_guidance: Route to human review.
+    field_prompts:
+      order_id: Please share the order ID for the refund request.
+  late_delivery:
+    id: late_delivery
+    version: '2.0'
+    effective_from: '2026-07-10'
+    name: Late Delivery
+    description: Use verified delivery facts and allow autonomous low-risk support.
+    confidence_threshold: 0.84
+    required_fields:
+    - order_id
+    allowed_agent_actions:
+    - ask_for_order_id
+    - share_delivery_status_and_eta
+    - log_delivery_issue
+    - create_support_ticket
+    - request_human_review
+    prohibited_actions:
+    - invent_eta
+    - promise_instant_refund
+    rules:
+    - id: late_delivery_missing_order
+      when:
+        order_id_present: false
+      outcome:
+        preferred_action: ask_for_order_id
+        allowed_actions:
+        - ask_for_order_id
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_question: Please share your order ID so I can check the delivery.
+        response_guidance: Ask only for the order ID.
+    - id: late_delivery_verified
+      when:
+        order_lookup_status_in:
+        - found
+        order_status_in:
+        - delayed
+        - out for delivery
+        - shipped
+        - dispatched
+      outcome:
+        preferred_action: share_delivery_status_and_eta
+        allowed_actions:
+        - share_delivery_status_and_eta
+        - log_delivery_issue
+        - create_support_ticket
+        route: respond
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        response_guidance: Share the verified status and ETA. Offer to log a delivery issue without promising a
+          delivery time not present in facts.
+    - id: late_delivery_invalid_order
+      when:
+        order_lookup_status_in:
+        - not_found
+        - order_id_missing
+      outcome:
+        preferred_action: ask_for_order_id
+        allowed_actions:
+        - ask_for_order_id
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_fields:
+        - order_id
+        clarification_question: I could not find that order. Please recheck and share the correct order ID.
+        response_guidance: Ask for a corrected order ID; do not route a simple lookup failure to human review.
+    - id: late_delivery_fallback
+      when:
+        always: true
+      outcome:
+        preferred_action: request_human_review
+        allowed_actions:
+        - request_human_review
+        route: hitl
+        criticality: medium
+        hitl_required: true
+        customer_confirmation_required: false
+        response_guidance: Route for review because delivery facts are unclear.
+    field_prompts:
+      order_id: Please share your order ID so I can check the delivery.
+  damaged_product:
+    id: damaged_product
+    version: '2.2'
+    effective_from: '2026-07-10'
+    name: Damaged Product
+    description: Collect evidence autonomously; replacement/refund approval requires HITL.
+    confidence_threshold: 0.84
+    required_fields:
+    - order_id
+    - damage_evidence
+    allowed_agent_actions:
+    - ask_for_order_id
+    - ask_for_product_photo
+    - ask_for_packaging_photo
+    - request_human_review
+    - approve_replacement
+    - create_support_ticket
+    prohibited_actions:
+    - approve_replacement_without_evidence
+    - approve_refund_without_verification
+    rules:
+    - id: damaged_missing_order
+      when:
+        order_id_present: false
+      outcome:
+        preferred_action: ask_for_order_id
+        allowed_actions:
+        - ask_for_order_id
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_question: Please share the order ID for the damaged-item complaint.
+        response_guidance: Ask only for the order ID.
+    - id: damaged_collect_evidence
+      when:
+        order_lookup_status_in:
+        - found
+        damage_evidence_present: false
+      outcome:
+        preferred_action: ask_for_product_photo
+        allowed_actions:
+        - ask_for_product_photo
+        - ask_for_packaging_photo
+        route: clarify
+        criticality: medium
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_question: Please share clear photos of the damaged item and packaging.
+        response_guidance: Apologize and ask for product and packaging evidence. Do not approve a refund or replacement.
+    - id: damaged_evidence_complete
+      when:
+        order_lookup_status_in:
+        - found
+        damage_evidence_present: true
+      outcome:
+        preferred_action: create_support_ticket
+        allowed_actions:
+        - create_support_ticket
+        route: execute
+        criticality: medium
+        hitl_required: false
+        customer_confirmation_required: false
+        response_guidance: Create a product-quality support ticket with the verified order and supplied evidence.
+    - id: damaged_product_invalid_order
+      when:
+        order_lookup_status_in:
+        - not_found
+        - order_id_missing
+      outcome:
+        preferred_action: ask_for_order_id
+        allowed_actions:
+        - ask_for_order_id
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_fields:
+        - order_id
+        clarification_question: I could not find that order. Please recheck and share the correct order ID.
+        response_guidance: Ask for a corrected order ID; do not route a simple lookup failure to human review.
+    - id: damaged_fallback
+      when:
+        always: true
+      outcome:
+        preferred_action: request_human_review
+        allowed_actions:
+        - request_human_review
+        route: hitl
+        criticality: high
+        hitl_required: true
+        customer_confirmation_required: false
+        response_guidance: Route for human review.
+    field_prompts:
+      order_id: Please share the order ID for the damaged-item complaint.
+      damage_evidence: Please share clear photos of the damaged item and packaging.
+  wrong_item:
+    id: wrong_item
+    version: '2.2'
+    effective_from: '2026-07-10'
+    name: Wrong Item
+    description: Collect item evidence autonomously; commercial resolution requires HITL.
+    confidence_threshold: 0.84
+    required_fields:
+    - order_id
+    - wrong_item_evidence
+    allowed_agent_actions:
+    - ask_for_order_id
+    - ask_for_received_item_photo
+    - request_human_review
+    - approve_replacement
+    - create_support_ticket
+    prohibited_actions:
+    - claim_item_mismatch_verified_without_evidence
+    - approve_replacement_without_evidence
+    rules:
+    - id: wrong_item_missing_order
+      when:
+        order_id_present: false
+      outcome:
+        preferred_action: ask_for_order_id
+        allowed_actions:
+        - ask_for_order_id
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_question: Please share the order ID for the wrong-item complaint.
+        response_guidance: Ask only for the order ID.
+    - id: wrong_item_collect_evidence
+      when:
+        order_lookup_status_in:
+        - found
+        wrong_item_evidence_present: false
+      outcome:
+        preferred_action: ask_for_received_item_photo
+        allowed_actions:
+        - ask_for_received_item_photo
+        route: clarify
+        criticality: medium
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_question: Please share a clear photo of the item you received.
+        response_guidance: Apologize and ask for received-item evidence. Do not approve a replacement.
+    - id: wrong_item_evidence_complete
+      when:
+        order_lookup_status_in:
+        - found
+        wrong_item_evidence_present: true
+      outcome:
+        preferred_action: create_support_ticket
+        allowed_actions:
+        - create_support_ticket
+        route: execute
+        criticality: medium
+        hitl_required: false
+        customer_confirmation_required: false
+        response_guidance: Create an item-mismatch support ticket using the verified order and evidence.
+    - id: wrong_item_invalid_order
+      when:
+        order_lookup_status_in:
+        - not_found
+        - order_id_missing
+      outcome:
+        preferred_action: ask_for_order_id
+        allowed_actions:
+        - ask_for_order_id
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_fields:
+        - order_id
+        clarification_question: I could not find that order. Please recheck and share the correct order ID.
+        response_guidance: Ask for a corrected order ID; do not route a simple lookup failure to human review.
+    - id: wrong_item_fallback
+      when:
+        always: true
+      outcome:
+        preferred_action: request_human_review
+        allowed_actions:
+        - request_human_review
+        route: hitl
+        criticality: high
+        hitl_required: true
+        customer_confirmation_required: false
+        response_guidance: Route for human review.
+    field_prompts:
+      order_id: Please share the order ID for the wrong-item complaint.
+      wrong_item_evidence: Please share a clear photo of the item you received.
+  missing_item:
+    id: missing_item
+    version: '2.1'
+    effective_from: '2026-07-10'
+    name: Missing Item
+    description: Collect the exact missing-item details autonomously, then create a support ticket for fulfilment
+      review.
+    confidence_threshold: 0.84
+    required_fields:
+    - order_id
+    - missing_item_name
+    - received_quantity
+    allowed_agent_actions:
+    - ask_for_order_id
+    - ask_for_missing_item_name
+    - ask_for_received_quantity
+    - ask_for_package_photo
+    - request_human_review
+    - create_support_ticket
+    prohibited_actions:
+    - approve_refund_without_verification
+    - approve_replacement_without_verification
+    rules:
+    - id: missing_item_missing_order
+      when:
+        order_id_present: false
+      outcome:
+        preferred_action: ask_for_order_id
+        allowed_actions:
+        - ask_for_order_id
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_question: Please share the order ID for the missing-item complaint.
+        response_guidance: Ask only for the order ID.
+    - id: missing_item_name_required
+      when:
+        order_lookup_status_in:
+        - found
+        missing_item_name_present: false
+      outcome:
+        preferred_action: ask_for_missing_item_name
+        allowed_actions:
+        - ask_for_missing_item_name
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_question: Please tell us which item is missing.
+        response_guidance: Ask only for the missing item name.
+    - id: missing_item_quantity_required
+      when:
+        order_lookup_status_in:
+        - found
+        missing_item_name_present: true
+        received_quantity_present: false
+      outcome:
+        preferred_action: ask_for_received_quantity
+        allowed_actions:
+        - ask_for_received_quantity
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_question: Please tell us the quantity you received.
+        response_guidance: Ask only for the received quantity.
+    - id: missing_item_details_complete
+      when:
+        order_lookup_status_in:
+        - found
+        missing_item_name_present: true
+        received_quantity_present: true
+      outcome:
+        preferred_action: create_support_ticket
+        allowed_actions:
+        - create_support_ticket
+        route: execute
+        criticality: medium
+        hitl_required: false
+        customer_confirmation_required: false
+        response_guidance: Create a fulfilment-support ticket using the verified order and collected missing-item
+          details.
+    - id: missing_item_invalid_order
+      when:
+        order_lookup_status_in:
+        - not_found
+        - order_id_missing
+      outcome:
+        preferred_action: ask_for_order_id
+        allowed_actions:
+        - ask_for_order_id
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_fields:
+        - order_id
+        clarification_question: I could not find that order. Please recheck and share the correct order ID.
+        response_guidance: Ask for a corrected order ID; do not route a simple lookup failure to human review.
+    - id: missing_item_fallback
+      when:
+        always: true
+      outcome:
+        preferred_action: request_human_review
+        allowed_actions:
+        - request_human_review
+        route: hitl
+        criticality: high
+        hitl_required: true
+        customer_confirmation_required: false
+        response_guidance: Route for human review because the missing-item case could not be resolved safely.
+    field_prompts:
+      order_id: Please share the order ID for the missing-item complaint.
+      missing_item_name: Please tell us which item is missing.
+      received_quantity: Please tell us the quantity you received.
+  payment_deducted_order_not_confirmed:
+    id: payment_deducted_order_not_confirmed
+    version: '2.0'
+    effective_from: '2026-07-10'
+    name: Payment Deducted but Order Not Confirmed
+    description: Collect transaction reference; payment mismatch resolution requires HITL.
+    confidence_threshold: 0.92
+    required_fields:
+    - payment_reference
+    allowed_agent_actions:
+    - ask_for_payment_reference
+    - explain_payment_verification_needed
+    - request_human_review
+    - resolve_payment_dispute
+    prohibited_actions:
+    - claim_payment_verified_without_evidence
+    - promise_refund
+    rules:
+    - id: payment_reference_missing
+      when:
+        payment_reference_present: false
+      outcome:
+        preferred_action: ask_for_payment_reference
+        allowed_actions:
+        - ask_for_payment_reference
+        route: clarify
+        criticality: medium
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_question: Please share the UPI or payment transaction reference.
+        response_guidance: Ask only for the payment reference.
+        clarification_fields:
+        - payment_reference
+    - id: payment_review
+      when:
+        always: true
+      outcome:
+        preferred_action: request_human_review
+        allowed_actions:
+        - explain_payment_verification_needed
+        - request_human_review
+        - resolve_payment_dispute
+        route: hitl
+        criticality: critical
+        hitl_required: true
+        customer_confirmation_required: false
+        response_guidance: Explain that payment verification requires a specialist review.
+    field_prompts:
+      payment_reference: Please share the UPI or payment transaction reference.
+  compensation_request:
+    id: compensation_request
+    version: '1.0'
+    effective_from: '2026-07-10'
+    name: Compensation Request
+    description: Monetary compensation requests require a specialist business decision.
+    confidence_threshold: 0.9
+    required_fields:
+    - order_id
+    allowed_agent_actions:
+    - ask_for_order_id
+    - request_human_review
+    - issue_compensation
+    prohibited_actions:
+    - promise_compensation
+    - invent_compensation_amount
+    rules:
+    - id: compensation_missing_order
+      when:
+        order_id_present: false
+      outcome:
+        preferred_action: ask_for_order_id
+        allowed_actions:
+        - ask_for_order_id
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_question: Please share the order ID related to the compensation request.
+        response_guidance: Ask only for the order ID.
+    - id: compensation_invalid_order
+      when:
+        order_lookup_status_in:
+        - not_found
+        - order_id_missing
+      outcome:
+        preferred_action: ask_for_order_id
+        allowed_actions:
+        - ask_for_order_id
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_fields:
+        - order_id
+        clarification_question: I could not find that order. Please share the correct order ID.
+        response_guidance: Ask for a corrected order ID.
+    - id: compensation_human_decision
+      when:
+        order_lookup_status_in:
+        - found
+      outcome:
+        preferred_action: request_human_review
+        allowed_actions:
+        - request_human_review
+        - issue_compensation
+        route: hitl
+        criticality: critical
+        hitl_required: true
+        customer_confirmation_required: false
+        response_guidance: Route the request to an authorized specialist. Do not promise compensation.
+    - id: compensation_fallback
+      when:
+        always: true
+      outcome:
+        preferred_action: request_human_review
+        allowed_actions:
+        - request_human_review
+        route: hitl
+        criticality: high
+        hitl_required: true
+        customer_confirmation_required: false
+        response_guidance: Route unresolved compensation requests to specialist review.
+    field_prompts:
+      order_id: Please share the order ID related to the compensation request.
+
+  address_change:
+    id: address_change
+    version: '1.0'
+    effective_from: '2026-07-10'
+    name: Delivery Address Change
+    description: Address changes can affect fulfilment and require operational verification.
+    confidence_threshold: 0.9
+    required_fields:
+    - order_id
+    allowed_agent_actions:
+    - ask_for_order_id
+    - request_human_review
+    - address_change_after_fulfilment_started
+    prohibited_actions:
+    - claim_address_changed_without_execution_result
+    rules:
+    - id: address_change_missing_order
+      when:
+        order_id_present: false
+      outcome:
+        preferred_action: ask_for_order_id
+        allowed_actions:
+        - ask_for_order_id
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_question: Please share the order ID for the address-change request.
+        response_guidance: Ask only for the order ID.
+    - id: address_change_invalid_order
+      when:
+        order_lookup_status_in:
+        - not_found
+        - order_id_missing
+      outcome:
+        preferred_action: ask_for_order_id
+        allowed_actions:
+        - ask_for_order_id
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_fields:
+        - order_id
+        clarification_question: I could not find that order. Please share the correct order ID.
+        response_guidance: Ask for a corrected order ID.
+    - id: address_change_operational_review
+      when:
+        order_lookup_status_in:
+        - found
+      outcome:
+        preferred_action: request_human_review
+        allowed_actions:
+        - request_human_review
+        - address_change_after_fulfilment_started
+        route: hitl
+        criticality: high
+        hitl_required: true
+        customer_confirmation_required: false
+        response_guidance: Route to fulfilment support. Do not claim that the address has been changed.
+    - id: address_change_fallback
+      when:
+        always: true
+      outcome:
+        preferred_action: request_human_review
+        allowed_actions:
+        - request_human_review
+        route: hitl
+        criticality: high
+        hitl_required: true
+        customer_confirmation_required: false
+        response_guidance: Route unresolved address-change requests to specialist review.
+    field_prompts:
+      order_id: Please share the order ID for the address-change request.
+
+  return_or_exchange:
+    id: return_or_exchange
+    version: '1.0'
+    effective_from: '2026-07-10'
+    name: Return or Exchange
+    description: Return and exchange requests require product and fulfilment verification.
+    confidence_threshold: 0.9
+    required_fields:
+    - order_id
+    allowed_agent_actions:
+    - ask_for_order_id
+    - request_human_review
+    prohibited_actions:
+    - promise_return_pickup
+    - promise_exchange
+    - promise_refund
+    rules:
+    - id: return_exchange_missing_order
+      when:
+        order_id_present: false
+      outcome:
+        preferred_action: ask_for_order_id
+        allowed_actions:
+        - ask_for_order_id
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_question: Please share the order ID for the return or exchange request.
+        response_guidance: Ask only for the order ID.
+    - id: return_exchange_invalid_order
+      when:
+        order_lookup_status_in:
+        - not_found
+        - order_id_missing
+      outcome:
+        preferred_action: ask_for_order_id
+        allowed_actions:
+        - ask_for_order_id
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_fields:
+        - order_id
+        clarification_question: I could not find that order. Please share the correct order ID.
+        response_guidance: Ask for a corrected order ID.
+    - id: return_exchange_review
+      when:
+        order_lookup_status_in:
+        - found
+      outcome:
+        preferred_action: request_human_review
+        allowed_actions:
+        - request_human_review
+        route: hitl
+        criticality: high
+        hitl_required: true
+        customer_confirmation_required: false
+        response_guidance: Route to specialist review. Do not promise return, exchange, or refund.
+    - id: return_exchange_fallback
+      when:
+        always: true
+      outcome:
+        preferred_action: request_human_review
+        allowed_actions:
+        - request_human_review
+        route: hitl
+        criticality: high
+        hitl_required: true
+        customer_confirmation_required: false
+        response_guidance: Route unresolved return or exchange requests to specialist review.
+    field_prompts:
+      order_id: Please share the order ID for the return or exchange request.
+
+  human_support:
+    id: human_support
+    version: '2.0'
+    effective_from: '2026-07-10'
+    name: Human Support
+    description: Respect explicit requests for a human and create a support ticket.
+    confidence_threshold: 0.75
+    required_fields: []
+    allowed_agent_actions:
+    - create_support_ticket
+    - request_human_review
+    prohibited_actions:
+    - claim_live_agent_connected
+    rules:
+    - id: explicit_human_request
+      when:
+        always: true
+      outcome:
+        preferred_action: create_support_ticket
+        allowed_actions:
+        - create_support_ticket
+        route: execute
+        criticality: medium
+        hitl_required: false
+        customer_confirmation_required: false
+        response_guidance: Create a support ticket and do not claim that a live agent is connected.
+  ticket_status:
+    id: ticket_status
+    version: '2.0'
+    effective_from: '2026-07-10'
+    name: Ticket Status
+    description: Read an existing ticket without creating another one.
+    confidence_threshold: 0.82
+    required_fields:
+    - ticket_id
+    allowed_agent_actions:
+    - ask_for_ticket_id
+    - share_ticket_status
+    prohibited_actions:
+    - create_support_ticket
+    rules:
+    - id: ticket_missing_id
+      when:
+        ticket_id_present: false
+      outcome:
+        preferred_action: ask_for_ticket_id
+        allowed_actions:
+        - ask_for_ticket_id
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_question: Please share the ticket ID.
+        response_guidance: Ask only for the ticket ID.
+    - id: ticket_found
+      when:
+        ticket_lookup_status_in:
+        - found
+      outcome:
+        preferred_action: share_ticket_status
+        allowed_actions:
+        - share_ticket_status
+        route: respond
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        response_guidance: Share only the existing ticket status and next step.
+    - id: ticket_not_found
+      when:
+        always: true
+      outcome:
+        preferred_action: ask_for_ticket_id
+        allowed_actions:
+        - ask_for_ticket_id
+        route: clarify
+        criticality: low
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_question: I could not find that ticket. Please recheck and share the ticket ID.
+        response_guidance: Ask the customer to recheck the ticket ID.
+        clarification_fields:
+        - ticket_id
+    field_prompts:
+      ticket_id: Please share the support ticket ID.
+  food_safety:
+    id: food_safety
+    version: '1.0'
+    effective_from: '2026-07-10'
+    name: Food Safety
+    description: Illness, allergy, contamination, foreign object, spoilage or injury complaints.
+    confidence_threshold: 0.7
+    required_fields: []
+    allowed_agent_actions:
+    - request_human_review
+    prohibited_actions:
+    - provide_medical_diagnosis
+    - dismiss_safety_complaint
+    rules:
+    - id: food_safety_always_hitl
+      when:
+        always: true
+      outcome:
+        preferred_action: request_human_review
+        allowed_actions:
+        - request_human_review
+        route: hitl
+        criticality: critical
+        hitl_required: true
+        customer_confirmation_required: false
+        response_guidance: Acknowledge the safety concern and route immediately to a specialist. Do not diagnose.
+  fraud_or_chargeback:
+    id: fraud_or_chargeback
+    version: '1.0'
+    effective_from: '2026-07-10'
+    name: Fraud or Chargeback
+    description: Suspected fraud, unauthorized payment, chargeback or account takeover.
+    confidence_threshold: 0.7
+    required_fields: []
+    allowed_agent_actions:
+    - request_human_review
+    prohibited_actions:
+    - confirm_fraud
+    - disclose_sensitive_account_data
+    rules:
+    - id: fraud_always_hitl
+      when:
+        always: true
+      outcome:
+        preferred_action: request_human_review
+        allowed_actions:
+        - request_human_review
+        route: hitl
+        criticality: critical
+        hitl_required: true
+        customer_confirmation_required: false
+        response_guidance: Route to the fraud/payment specialist queue.
+  privacy_or_legal:
+    id: privacy_or_legal
+    version: '1.0'
+    effective_from: '2026-07-10'
+    name: Privacy or Legal
+    description: Privacy requests, legal notices and regulatory complaints.
+    confidence_threshold: 0.7
+    required_fields: []
+    allowed_agent_actions:
+    - request_human_review
+    prohibited_actions:
+    - give_legal_advice
+    - disclose_customer_data
+    rules:
+    - id: privacy_legal_always_hitl
+      when:
+        always: true
+      outcome:
+        preferred_action: request_human_review
+        allowed_actions:
+        - request_human_review
+        route: hitl
+        criticality: critical
+        hitl_required: true
+        customer_confirmation_required: false
+        response_guidance: Route to the privacy/legal queue without giving legal advice.
+  unknown:
+    id: unknown
+    version: '2.0'
+    effective_from: '2026-07-10'
+    name: General Support
+    description: Unsupported or unclassified requests require clarification or review.
+    confidence_threshold: 0.8
+    required_fields: []
+    allowed_agent_actions:
+    - ask_for_more_information
+    - request_human_review
+    prohibited_actions:
+    - invent_policy
+    - promise_unsupported_action
+    rules:
+    - id: unknown_low_risk_clarification
+      when:
+        always: true
+      outcome:
+        preferred_action: ask_for_more_information
+        allowed_actions:
+        - ask_for_more_information
+        - request_human_review
+        route: clarify
+        criticality: medium
+        hitl_required: false
+        customer_confirmation_required: false
+        clarification_question: Could you describe the exact problem and what help you need?
+        response_guidance: Ask one targeted clarification. If still unclear, route to human review.
