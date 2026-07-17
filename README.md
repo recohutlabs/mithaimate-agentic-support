@@ -4,6 +4,12 @@ A modular, agentic-first customer-support system built with Chainlit, LangGraph,
 GLM/Z.ai, centralized YAML policy, confidence-aware routing, durable context,
 SQLite persistence, and human-in-the-loop review.
 
+## Writeup
+
+Companion article:
+
+[Building MithaiMate: A Policy-Governed Agentic Support System with LangGraph](https://recohut-sparsh.medium.com/building-mithaimate-a-policy-governed-agentic-support-system-with-langgraph-30a5ccd7842e)
+
 Public-release rules: [docs/public-boundaries.md](docs/public-boundaries.md).
 
 ## Runtime design
